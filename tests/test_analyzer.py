@@ -2,6 +2,7 @@
 import numpy as np
 import pytest
 from decision.analyzer import SignalAnalyzer, SignalResult
+from decision.config import Config
 
 
 @pytest.fixture
@@ -79,3 +80,28 @@ def test_result_has_all_fields(analyzer):
     assert result.risk.reversal_risk in ("高", "中", "低")
     assert result.signal in ("BUY", "HOLD", "SELL")
     assert len(result.signal_reason) > 0
+
+
+@pytest.mark.parametrize(("days", "limits", "price_step", "expected"), [
+    (30, (30, 70), 0, "中"),
+    (31, (30, 70), 0, "高"),
+    (31, (30, 50), 13, "中"),
+    (31, (50, 70), 13, "中"),
+    (31, (30, 55), 13, "低"),
+    (31, (45, 70), 13, "低"),
+    (31, (48, 55), 13, "中"),
+])
+def test_reversal_risk_from_closes(
+    monkeypatch: pytest.MonkeyPatch, days: int, limits: tuple[int, int], price_step: int, expected: str,
+) -> None:
+    """从分析入口核对短历史、持平和两侧阈值重叠时的风险等级。"""
+    config = Config()
+    config.signal.reversal_rsi_oversold, config.signal.reversal_rsi_overbought = limits
+    monkeypatch.setattr("decision.analyzer.get_config", lambda: config)
+
+    closes = np.full(days, 100.0)
+    closes[-15] = 1000.0  # 窗口外的下跌不应参与 RSI。
+    closes[-2] += price_step  # 最后一次涨跌等幅时 RSI 为 50，持平时为 100。
+    paths = np.full((1, 2, 5), 100.0)
+    result = SignalAnalyzer().analyze(paths, 100.0, historical_closes=closes)
+    assert result.risk.reversal_risk == expected

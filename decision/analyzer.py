@@ -171,15 +171,22 @@ class SignalAnalyzer:
 
     def _detect_reversal(self, closes: np.ndarray) -> str:
         """基于 RSI 检测反转风险。"""
+        # 取最近 14 个收盘价，得到 13 个价差，不额外取一天。
         rsi = self._calc_rsi(closes[-14:])
+
+        # 严格越过任一阈值时优先判为高风险；等于阈值时继续判断。
         if rsi > self._rsi_overbought:
             return "高"
-        elif rsi < self._rsi_oversold:
+        if rsi < self._rsi_oversold:
             return "高"
-        elif rsi > self._rsi_overbought - 5:
+
+        # 两侧共用同一提示宽度（RSI 点数），各自的区间外沿不包含在内。
+        near_threshold_margin = 5
+        if rsi > self._rsi_overbought - near_threshold_margin:
             return "中"
-        elif rsi < self._rsi_oversold + 5:
+        if rsi < self._rsi_oversold + near_threshold_margin:
             return "中"
+        # RSI 为 NaN 时，上面的比较均不成立，也返回低风险。
         return "低"
 
     @staticmethod
@@ -189,6 +196,7 @@ class SignalAnalyzer:
         losses = np.maximum(-diffs, 0)
         avg_gain = float(np.mean(gains[-period:])) if len(gains) >= period else float(np.mean(gains))
         avg_loss = float(np.mean(losses[-period:])) if len(losses) >= period else float(np.mean(losses))
+        # 平均跌幅为零时返回 100，即使价格完全持平。
         if avg_loss == 0:
             return 100.0
         rs = avg_gain / avg_loss
